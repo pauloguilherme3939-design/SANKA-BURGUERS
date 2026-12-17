@@ -11,7 +11,8 @@
     "build": "node build.mjs",
     "dev": "node scripts/dev.mjs",
     "db:migrate": "node scripts/migrate-database.js",
-    "test": "node --test test/*.test.js test/*.test.mjs"
+    "test": "node --test test/*.test.js test/*.test.mjs",
+    "qa:prelaunch-seo": "node scripts/check-launch-seo.mjs index.html lib/order-catalog.json"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.1.0",

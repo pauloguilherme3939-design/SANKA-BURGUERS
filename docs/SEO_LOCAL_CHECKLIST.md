@@ -64,3 +64,11 @@ Nome, Endereço e Telefone devem ser **idênticos** em todos os lugares:
 3. Preencher `googleMapsUrl` no `brand.js` → ativa CTA "Avaliar no Google" no site
 4. Conseguir 10+ avaliações reais → ativar `isGoogleRatingActive`
 5. Publicar atualizações semanais no GBP
+
+## Consistência do cardápio estruturado (JSON-LD)
+
+- O build sincroniza apenas preços de itens já existentes no Menu JSON-LD, a partir de `lib/order-catalog.json`. Não altera precificação comercial, estoque, checkout ou a disponibilidade de pedidos.
+- A associação usa SKU, nome exato ou alias explícito. Item desconhecido, catálogo inválido ou moeda incorreta interrompe a sincronização. A omissão de itens no Menu da home é um alerta para revisão, não uma instrução para inventar conteúdo.
+- Para revisão antes da abertura, execute `npm run qa:prelaunch-seo`. O comando é somente leitura e retorna código 1 quando há divergências ou uma afirmação incompatível com pedidos ainda indisponíveis.
+- A presença e coerência visual de FAQ, cardápio e informações locais devem ser conferidas em navegador após o build. Remova marcação de conteúdo que não esteja acessível ao visitante. O auditor de pré-inauguração não é um gate para operação já inaugurada.
+- Preserve a fonte de preços mais recente da árvore homologada ao integrar alterações. Não copie o catálogo de uma branch antiga.
