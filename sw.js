@@ -1,118 +1,150 @@
-// sw.js — Service Worker Sanka Burgers
-// Estratégia:
-//   HTML, CSS e JS → network-first (evita cardápio e preços antigos)
-//   imagens /assets/* → cache-first (raramente mudam)
-//   /api/* e POST → network-only (nunca cachear)
+// Service Worker Sanka Burgers — cache restrito a conteúdo público estático.
+// Navegações e JS nunca usam uma cópia guardada pelo Service Worker. Isso evita
+// que um catálogo antigo ou um fluxo de pedidos antigo sobreviva a uma atualização.
+const PUBLIC_CACHE = 'sanka-public-v6-20261217';
+const SANKA_CACHE_PREFIXES = ['sanka-static-', 'sanka-images-', 'sanka-public-'];
+const PUBLIC_PAGES = new Set(['/', '/index.html', '/cardapio.html']);
+const ROOT_IMAGES = new Set([
+  '/favicon.ico', '/favicon-48x48.png', '/favicon-96x96.png',
+  '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png',
+]);
 
-const CACHE_STATIC = 'sanka-static-v5-master-upgrade-20260825';
-const CACHE_IMAGES = 'sanka-images-v5-master-upgrade-20260825';
-
-const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/cardapio.html',
-  '/styles.css',
-  '/site.webmanifest',
-  '/analytics.js',
-  '/dist/home.js',
-  '/dist/cardapio.js',
-  '/dist/pedido.js',
-];
-
-/* ── Install: pré-cache dos assets estáticos ───────────── */
-self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE_STATIC)
-      .then((c) => c.addAll(STATIC_ASSETS))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting()) // não bloqueia se algum asset falhar
-  );
+self.addEventListener('install', (event) => {
+  // Não fazer pré-cache de HTML, JS ou de páginas operacionais.
+  event.waitUntil(self.skipWaiting());
 });
 
-/* ── Activate: remove caches antigos ──────────────────── */
-self.addEventListener('activate', (e) => {
-  const validCaches = [CACHE_STATIC, CACHE_IMAGES];
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(
-        keys.filter((k) => !validCaches.includes(k)).map((k) => caches.delete(k))
-      ))
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    try {
+      const keys = await caches.keys();
+      await Promise.allSettled(keys
+        .filter((key) => key !== PUBLIC_CACHE &&
+          SANKA_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix)))
+        .map((key) => caches.delete(key)));
+    } catch {
+      // Falhas do armazenamento não impedem o site de funcionar online.
+    }
+    await self.clients.claim();
+  })());
 });
 
-/* ── Fetch ─────────────────────────────────────────────── */
-self.addEventListener('fetch', (e) => {
-  const { request } = e;
-  const url = new URL(request.url);
+function assetKind(url) {
+  // URLs de campanha, query strings e requisições variáveis não entram no cache SW.
+  if (url.search) return null;
+  if (url.pathname === '/styles.css') return 'css';
+  if (url.pathname === '/site.webmanifest') return 'manifest';
+  const inPublicImages = /^(?:\/assets\/|\/icons\/|\/og\/)/.test(url.pathname);
+  if (ROOT_IMAGES.has(url.pathname) ||
+      (inPublicImages && /\.(?:webp|png|jpe?g|gif|svg|ico|avif)$/i.test(url.pathname))) {
+    return 'image';
+  }
+  return null;
+}
 
-  // Ignorar: POST/PATCH, API routes, CDNs externos, chrome-extension
+function requiresNetwork(control) {
+  return /(?:^|,)\s*(?:private|no-store|no-cache|must-revalidate|(?:max-age|s-maxage)\s*=\s*"?0+"?)\s*(?:[,=]|$)/i.test(control || '');
+}
+
+function canStore(response, kind) {
+  if (!response || response.status !== 200 || response.redirected ||
+      ['opaque', 'opaqueredirect', 'error'].includes(response.type)) return false;
+  const control = response.headers.get('cache-control') || '';
+  // Não usar uma cópia SW quando a resposta exige privacidade/revalidação.
+  if (requiresNetwork(control)) {
+    return false;
+  }
+  if ((response.headers.get('vary') || '').split(',').some((v) => v.trim() === '*')) return false;
+  const type = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (kind === 'image') return type.startsWith('image/');
+  if (kind === 'css') return type === 'text/css';
+  return kind === 'manifest' && ['application/manifest+json', 'application/json'].includes(type);
+}
+
+async function readPublicCache(request, kind) {
+  try {
+    const cache = await caches.open(PUBLIC_CACHE);
+    const hit = await cache.match(request);
+    return canStore(hit, kind) ? hit : null;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshPublicCache(request, response, kind) {
+  try {
+    // Clone antes de devolver a resposta original ao navegador.
+    const copy = canStore(response, kind) ? response.clone() : null;
+    const cache = await caches.open(PUBLIC_CACHE);
+    if (copy) await cache.put(request, copy);
+    else await cache.delete(request);
+  } catch {
+    // Cache é melhoria de desempenho, nunca pré-requisito para servir a rede.
+  }
+}
+
+function publicOfflinePage() {
+  return new Response(
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Sem conexão — Sanka Burgers</title></head>' +
+    '<body style="font-family:system-ui,sans-serif;background:#0f0d0b;color:#f8f4f0;' +
+    'margin:0;min-height:100vh;display:grid;place-items:center">' +
+    '<main style="max-width:420px;padding:24px;text-align:center">' +
+    '<h1>Sem conexão</h1><p>Conecte-se à internet para consultar o cardápio atualizado. ' +
+    'Não é possível iniciar um pedido offline.</p>' +
+    '<a href="/cardapio.html" style="color:#fb923c">Tentar novamente</a>' +
+    '</main></body></html>',
+    { status: 503, headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    } },
+  );
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
   if (request.method !== 'GET') return;
-  if (url.pathname.startsWith('/api/')) return;
-  if (!url.origin.startsWith(self.location.origin)) return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
 
-  // Imagens: cache-first (ficam em cache separado, expiram na próxima versão)
-  if (url.pathname.startsWith('/assets/')) {
-    e.respondWith(cacheFirst(request, CACHE_IMAGES));
+  // O site público permite apenas a tela offline, nunca um HTML anterior.
+  // As demais navegações (inclusive operação e rastreamento) ficam com a rede.
+  if (request.mode === 'navigate') {
+    if (PUBLIC_PAGES.has(url.pathname)) {
+      event.respondWith(fetch(request).catch(() => publicOfflinePage()));
+    }
     return;
   }
 
-  // Páginas e arquivos que mudam no lançamento: sempre tentar a rede primeiro.
-  const isPage = request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html');
-  const isMutableAsset = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
-  if (isPage || isMutableAsset) {
-    e.respondWith(networkFirst(request, CACHE_STATIC));
-    return;
-  }
+  // Não interceptar pedidos, endpoints, JS, credenciais, ranges ou reloads.
+  if (request.headers.has('authorization') || request.headers.has('range') ||
+      ['no-store', 'reload', 'no-cache'].includes(request.cache) ||
+      requiresNetwork(request.headers.get('cache-control'))) return;
+  const kind = assetKind(url);
+  if (!kind) return;
 
-  e.respondWith(staleWhileRevalidate(request, CACHE_STATIC));
+  const network = Promise.resolve().then(() => fetch(request));
+  // Manter a renovação em background viva mesmo se a imagem já estiver no cache.
+  event.waitUntil(network.then(
+    (response) => refreshPublicCache(request, response, kind),
+    () => undefined,
+  ));
+
+  event.respondWith((async () => {
+    // Imagens públicas usam a cópia já disponível e são revalidadas em background.
+    if (kind === 'image') {
+      const hit = await readPublicCache(request, kind);
+      if (hit) return hit;
+    }
+    try {
+      return await network;
+    } catch {
+      // CSS e manifesto tentam rede primeiro; só assets públicos têm fallback.
+      return await readPublicCache(request, kind) || new Response('', {
+        status: 503,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+  })());
 });
-
-/* ── Strategies ────────────────────────────────────────── */
-async function staleWhileRevalidate(request, cacheName) {
-  const cache  = await caches.open(cacheName);
-  const cached = await cache.match(request);
-
-  const networkPromise = fetch(request).then((res) => {
-    if (res && res.ok) cache.put(request, res.clone());
-    return res;
-  }).catch(() => null);
-
-  return cached || await networkPromise || offlineFallback(request);
-}
-
-async function networkFirst(request, cacheName) {
-  const cache = await caches.open(cacheName);
-  try {
-    const response = await fetch(request);
-    if (response && response.ok) await cache.put(request, response.clone());
-    return response;
-  } catch {
-    return await cache.match(request) || offlineFallback(request);
-  }
-}
-
-async function cacheFirst(request, cacheName) {
-  const cache  = await caches.open(cacheName);
-  const cached = await cache.match(request);
-  if (cached) return cached;
-
-  try {
-    const res = await fetch(request);
-    if (res && res.ok) cache.put(request, res.clone());
-    return res;
-  } catch {
-    return offlineFallback(request);
-  }
-}
-
-function offlineFallback(request) {
-  const isPage = request.headers.get('accept')?.includes('text/html');
-  if (isPage) {
-    return new Response(
-      '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Sem conexão — Sanka Burgers</title></head><body style="font-family:sans-serif;background:#0F0D0B;color:#F8F4F0;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center"><div><h1 style="font-size:2rem;margin-bottom:1rem">Sem conexão</h1><p style="color:#9CA3AF">Verifique sua internet e tente novamente.</p></div></body></html>',
-      { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-    );
-  }
-  return new Response('', { status: 503 });
-}
