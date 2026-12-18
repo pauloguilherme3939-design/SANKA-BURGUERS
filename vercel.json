@@ -50,7 +50,8 @@
     "deploymentEnabled": {
       "codex/integracao-seletiva-master-20261105": false,
       "codex/sprint7-cardapio-legivel-20261105": false,
-      "codex/sprint8-cardapio-comercial-20261105": false
+      "codex/sprint8-cardapio-comercial-20261105": false,
+      "codex/seo-menu-schema-20261217": false
     }
   }
 }
