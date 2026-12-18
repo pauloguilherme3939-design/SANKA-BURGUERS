@@ -4,6 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 
+<link rel="preconnect" href="https://unpkg.com" crossorigin="anonymous" />
+
 <!-- ── SEO ──────────────────────────────────────────────────── -->
 <title>Sanka Burgers | Prensadão em Rio Claro, Jardim Primavera</title>
 <meta name="description" content="Prensadão estilo São Carlos no Jardim Primavera, Rio Claro/SP. Conheça os lanches, combos e porções da Sanka Burgers e consulte o cardápio." />
@@ -182,7 +184,25 @@ if ('serviceWorker' in navigator) {
 </head>
 <body>
 <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
-<div id="root"><main id="main-content"></main></div>
+<div id="root"><main id="main-content" tabindex="-1" style="margin:12vh auto;padding:24px;max-width:36rem;background:#181411;color:#fff4e6;font:1rem/1.6 system-ui">
+  <strong style="font-size:1.5rem;color:#ff984f">Sanka Burgers</strong>
+  <p>Rio Claro, SP · Lanches prensados estilo São Carlos</p>
+  <noscript>Ative o JavaScript e recarregue a página para consultar o cardápio.</noscript>
+  <p id="boot-status" role="status"></p>
+  <a id="boot-retry" hidden href="/index.html" style="color:#ffad73">Tentar novamente</a>
+</main></div>
+<script>
+(() => {
+  const status = document.getElementById('boot-status');
+  const retry = document.getElementById('boot-retry');
+  status.textContent = 'Carregando a página inicial…';
+  setTimeout(() => {
+    if (!status.isConnected) return;
+    status.textContent = 'Ainda não conseguimos abrir a página inicial. Confira sua conexão ou aguarde mais um pouco.';
+    retry.hidden = false;
+  }, 10000);
+})();
+</script>
 
 <!-- Analytics helpers (plain JS — sem Babel) -->
 <script defer src="analytics.js"></script>
