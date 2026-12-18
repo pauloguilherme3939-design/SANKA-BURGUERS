@@ -1,3 +1,4 @@
+import { openDrawer } from './lib/drawer-focus.mjs'
 // sections.jsx — Sanka Burgers
 // Landing page de conversão · Mobile-first · v4
 
@@ -165,12 +166,12 @@ function Nav() {
     return () => window.removeEventListener('scroll', h);
   }, []);
 
-  useEffect(() => {
-    document.body.style.overflow = menuOpen ? 'hidden' : '';
-    return () => { document.body.style.overflow = ''; };
-  }, [menuOpen]);
-
-  const close = () => setMenuOpen(false);
+  const trigger = useRef(null);
+  const drawer = useRef(null);
+  const close = React.useCallback(() => setMenuOpen(false), []);
+  React.useLayoutEffect(() => {
+    if (menuOpen) return openDrawer(drawer.current, trigger.current, close);
+  }, [menuOpen, close]);
   const WA = waLink('Olá! Quero fazer um pedido. 🍔');
 
   return (
@@ -194,6 +195,7 @@ function Nav() {
               <span className="nav-cta-label">PEDIR</span>
             </a>
             <button
+              ref={trigger}
               className="nav-hamburger"
               onClick={() => setMenuOpen(v => !v)}
               aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
@@ -214,10 +216,14 @@ function Nav() {
 
       <aside
         id="nav-drawer"
+        ref={drawer}
+        tabIndex={-1}
+        inert={menuOpen ? undefined : ''}
+        aria-hidden={!menuOpen}
         className={`nav-drawer${menuOpen ? ' is-open' : ''}`}
         role="dialog"
         aria-label="Menu de navegação"
-        aria-modal="true"
+        aria-modal={menuOpen || undefined}
       >
         <div className="nav-drawer-head">
           <span className="nav-logo-name" style={{ fontSize: 22 }}>SANKA<b style={{ color: 'var(--fire)' }}>.</b></span>
